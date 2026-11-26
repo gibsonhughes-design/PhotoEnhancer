@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulk Photo Editor</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, precise darkroom tool. IDEA: a light table with a filmstrip.
+   PICTURE: the photo itself, large. COLOUR: graphite or paper, blue→green accent.
+   TYPE: Inter. LAYOUT: viewer + adjust panel, filmstrip below. */
+body{--blue:#3b82f6;--green:#22c55e;--grad:linear-gradient(135deg,#3b82f6,#22c55e)}
+body.dark{--bg:#0e1014;--panel:#15181e;--panel2:#1c2028;--border:#262b35;--ink:#e7e9ee;--muted:#8a92a3;--track:#2b313c;--stage:#0a0b0e;--hover:#232833;color-scheme:dark}
+body.light{--bg:#f3f5f8;--panel:#ffffff;--panel2:#f0f3f7;--border:#dde2ea;--ink:#161b26;--muted:#5f6b7d;--track:#dfe4ec;--stage:#e6eaf0;--hover:#e9edf3;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.app{display:grid;grid-template-rows:56px minmax(0,1fr) auto;height:100vh}
+header{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--border);background:var(--panel)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-right:auto;white-space:nowrap}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--grad);display:grid;place-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:9px;border:1px solid var(--border);background:var(--panel2);font-weight:500;white-space:nowrap;transition:background .15s,border-color .15s}
+.btn:hover{background:var(--hover)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--grad);border-color:transparent;color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent}
+.btn.sm{height:30px;padding:0 10px;font-size:13px;border-radius:8px}
+.icon-btn{width:36px;padding:0;justify-content:center}
+.btn svg{width:16px;height:16px;flex:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) 312px;min-height:0}
+.stage{position:relative;background:var(--stage);display:grid;place-items:center;min-height:0;overflow:hidden}
+#view{position:absolute;inset:20px 20px 52px;width:calc(100% - 40px);height:calc(100% - 72px);object-fit:contain;display:none}
+.stage.has #view{display:block}
+.stagebar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 16px;font-size:12px;color:var(--muted)}
+.stagebar .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:auto}
+.stage:not(.has) .stagebar{display:none}
+.badge-before{position:absolute;top:14px;left:14px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;display:none}
+.stage.comparing .badge-before{display:block}
+.empty{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:40px;border:2px dashed var(--border);border-radius:18px;max-width:440px;margin:20px}
+.stage.has .empty{display:none}
+.empty .art{width:72px;height:72px;border-radius:18px;background:var(--grad);display:grid;place-items:center;box-shadow:0 10px 30px rgba(59,130,246,.3)}
+.empty h2{margin:0;font-size:22px;letter-spacing:-.01em}
+.empty p{margin:0;color:var(--muted)}
+.drop{position:fixed;inset:0;z-index:50;display:none;place-items:center;background:rgba(10,14,20,.7);backdrop-filter:blur(4px)}
+.drop.on{display:grid}
+.drop div{padding:48px 64px;border:2px dashed var(--green);border-radius:20px;color:#fff;font-size:20px;font-weight:600;background:rgba(34,197,94,.08)}
+aside{border-left:1px solid var(--border);background:var(--panel);overflow-y:auto;display:flex;flex-direction:column}
+.sec{padding:16px;border-bottom:1px solid var(--border)}
+.sec h3{margin:0 0 4px;font-size:13px;font-weight:600}
+.sub{font-size:12px;color:var(--muted);margin:0 0 12px}
+.hist{width:100%;height:64px;display:block;border-radius:8px;background:var(--panel2)}
+.row{margin:0 0 14px}
+.row:last-child{margin-bottom:0}
+.row label{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;cursor:default}
+.row output{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:4px;background:var(--track);outline:none;margin:6px 0;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid var(--blue);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid var(--blue)}
+input[type=range]:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.actions .wide{grid-column:1/-1}
+.auto{width:100%;justify-content:center;height:40px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:3px;margin-bottom:12px}
+.seg button{border:0;background:transparent;height:30px;border-radius:7px;font-weight:500;color:var(--muted)}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+body.dark .seg button.on{background:#2a303b}
+.field{display:flex;gap:6px}
+.field input[type=text]{flex:1;height:34px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);padding:0 10px;font-size:13px}
+.dest{font-size:12px;color:var(--muted);margin:8px 0 0}
+.dest b{color:var(--ink);font-weight:600}
+.note{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:flex-start;margin-top:12px}
+.note svg{flex:none;width:14px;height:14px;margin-top:2px;color:var(--green)}
+.strip{border-top:1px solid var(--border);background:var(--panel)}
+.stripbar{display:flex;align-items:center;gap:8px;padding:8px 16px 0;font-size:12px;color:var(--muted)}
+.stripbar .count{margin-right:auto}
+.thumbs{display:flex;gap:10px;overflow-x:auto;padding:10px 16px 14px;min-height:110px;scroll-snap-type:x proximity}
+.thumbs:empty::after{content:"Your photos will appear here";color:var(--muted);font-size:13px;align-self:center}
+.thumb{position:relative;flex:none;height:86px;border-radius:9px;overflow:hidden;border:2px solid transparent;background:var(--panel2);cursor:pointer;scroll-snap-align:start;min-width:64px}
+.thumb canvas{height:100%;display:block}
+.thumb.sel{border-color:var(--green)}
+.thumb.active{border-color:var(--blue);box-shadow:0 0 0 2px rgba(59,130,246,.35)}
+.thumb .chk{position:absolute;top:5px;left:5px;width:20px;height:20px;border-radius:6px;border:1.5px solid rgba(255,255,255,.85);background:rgba(0,0,0,.35);display:grid;place-items:center;padding:0}
+.thumb.sel .chk{background:var(--green);border-color:var(--green)}
+.thumb .chk svg{width:12px;height:12px;color:#fff;opacity:0}
+.thumb.sel .chk svg{opacity:1}
+.thumb .rm{position:absolute;top:5px;right:5px;width:20px;height:20px;border-radius:6px;border:0;background:rgba(0,0,0,.55);color:#fff;display:none;place-items:center;padding:0;font-size:14px;line-height:1}
+.thumb:hover .rm{display:grid}
+.thumb .ed{position:absolute;bottom:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--grad);display:none;box-shadow:0 0 0 2px rgba(0,0,0,.4)}
+.thumb.edited .ed{display:block}
+.thumb.loading::after{content:"";position:absolute;inset:0;margin:auto;width:22px;height:22px;border-radius:50%;border:2.5px solid var(--track);border-top-color:var(--blue);animation:spin .8s linear infinite}
+.thumb.loading{width:110px}
+.thumb.error{width:110px;display:grid;place-items:center;font-size:11px;color:#ef4444;padding:6px;text-align:center}
+@keyframes spin{to{transform:rotate(360deg)}}
+.modal{position:fixed;inset:0;z-index:60;background:rgba(5,8,12,.6);display:none;place-items:center;padding:20px}
+.modal.on{display:grid}
+.card{width:min(440px,100%);background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.card h3{margin:0 0 6px;font-size:17px}
+.card p{margin:0 0 14px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.bar{height:8px;border-radius:8px;background:var(--track);overflow:hidden;margin-bottom:16px}
+.bar i{display:block;height:100%;width:0;background:var(--grad);transition:width .2s}
+.card .errs{font-size:12px;color:#ef4444;max-height:120px;overflow:auto;margin:0 0 12px;padding-left:18px}
+.card .foot{display:flex;justify-content:flex-end;gap:8px}
+.toast{position:fixed;left:50%;top:68px;transform:translateX(-50%) translateY(-12px);opacity:0;z-index:70;background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--green);padding:10px 16px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.3);max-width:min(520px,90vw);font-size:13px;transition:all .25s;pointer-events:none}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.hide{display:none!important}
+kbd{font:11px/1 Inter,sans-serif;border:1px solid var(--border);border-bottom-width:2px;border-radius:4px;padding:2px 5px;background:var(--panel2)}
+@media (max-width:860px){
+  body{overflow:auto}
+  .app{height:auto;min-height:100vh}
+  main{grid-template-columns:1fr}
+  .stage{height:56vh}
+  aside{border-left:0;border-top:1px solid var(--border)}
+  .brand span{display:none}
+  .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body class="dark">
+<div class="app">
+  <header>
+    <div class="brand"><div class="logo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></div><span>Bulk Photo Editor</span></div>
+    <button class="btn" id="uploadBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>Upload</button>
+    <button class="btn primary" id="exportBtn" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Export all</button>
+    <button class="btn icon-btn ghost" id="themeBtn" title="Switch to light mode" aria-label="Toggle light and dark mode"></button>
+    <input type="file" id="fileInput" multiple accept="image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,.avif" class="hide">
+  </header>
+
+  <main>
+    <section class="stage" id="stage">
+      <div class="empty" id="empty">
+        <div class="art"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 8"/></svg></div>
+        <h2>Drop photos here</h2>
+        <p>Drag in photos or whole folders, or browse your files. JPEG, PNG, WebP and more.</p>
+        <button class="btn primary" id="uploadBtn2">Choose photos</button>
+      </div>
+      <canvas id="view"></canvas>
+      <div class="badge-before">Before</div>
+      <div class="stagebar">
+        <span class="name" id="photoName"></span>
+        <span class="hint">Hold <kbd>\</kbd> to compare</span>
+        <button class="btn sm" id="compareBtn">Hold to compare</button>
+      </div>
+    </section>
+
+    <aside>
+      <div class="sec">
+        <canvas class="hist" id="hist" width="560" height="128"></canvas>
+      </div>
+      <div class="sec">
+        <h3>Adjust</h3>
+        <p class="sub" id="applyNote">Upload photos to start editing</p>
+        <div id="sliders"></div>
+        <div class="actions">
+          <button class="btn primary auto wide" id="autoBtn" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg><span id="autoLabel">Auto enhance</span></button>
+          <button class="btn sm" id="syncBtn" disabled title="Copy all of this photo's settings to every selected photo">Sync to selected</button>
+          <button class="btn sm" id="resetBtn" disabled>Reset selected</button>
+        </div>
+      </div>
+      <div class="sec">
+        <h3>Export</h3>
+        <p class="sub">Exports every uploaded photo with its edits.</p>
+        <div class="seg" id="fmtSeg"><button data-f="jpeg" class="on">JPEG</button><button data-f="png">PNG</button></div>
+        <div class="row" id="qualityRow"><label for="quality">Quality <output id="qOut">92</output></label><input type="range" id="quality" min="50" max="100" step="1" value="92"></div>
+        <div id="destDesktop" class="hide">
+          <label class="sub" for="destPath" style="display:block;margin-bottom:6px">Save to folder</label>
+          <div class="field"><input type="text" id="destPath" value="~/Pictures/Edited" spellcheck="false"></div>
+        </div>
+        <div id="destPicker" class="hide">
+          <button class="btn sm" id="pickBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Choose folder…</button>
+        </div>
+        <p class="dest" id="destText"></p>
+        <button class="btn sm hide" id="installBtn" style="margin-top:10px">Install as desktop app</button>
+        <div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Original metadata is kept: EXIF (camera, lens, date, GPS), XMP, IPTC and colour profile.</span></div>
+      </div>
+    </aside>
+  </main>
+
+  <section class="strip">
+    <div class="stripbar">
+      <span class="count" id="count">No photos</span>
+      <span class="hint">Click to select · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>-click for several</span>
+      <button class="btn sm ghost" id="selAll" disabled>Select all</button>
+      <button class="btn sm ghost" id="clearAll" disabled>Remove all</button>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+  </section>
+</div>
+
+<div class="drop" id="drop"><div>Drop to add photos</div></div>
+
+<div class="modal" id="modal"><div class="card">
+  <h3 id="mTitle">Exporting…</h3>
+  <p id="mText"></p>
+  <div class="bar"><i id="mBar"></i></div>
+  <ul class="errs hide" id="mErrs"></ul>
+  <div class="foot"><button class="btn sm hide" id="mShow">Show in folder</button><button class="btn sm" id="mBtn">Cancel</button></div>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+{
+// #core-start ================= image processing, metadata, zip =================
+const toLin = x => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+const toSrgb = l => l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+function buildLUT(P) {
+  const lut = new Float32Array(256), ev = Math.pow(2, P.exposure), t = clamp(P.exposure, 0, 1);
+  for (let i = 0; i < 256; i++) {
+    let l = toLin(i / 255) * ev;
+    if (t > 0) { const k = 0.75, sh = l <= k ? l : k + (1 - k) * (1 - Math.exp(-(l - k) / (1 - k))); l = (1 - t) * Math.min(l, 1) + t * sh; }
+    let x = toSrgb(clamp(l, 0, 1));
+    const s = P.shadows, h = P.highlights, c = P.contrast;
+    if (s > 0) x += s * 0.35 * x * Math.pow(1 - x, 4) / 0.08192;
+    else if (s < 0) x *= 1 + s * 0.6 * Math.pow(1 - x, 3);
+    if (h < 0) x += h * 0.35 * Math.pow(x, 4) * (1 - x) / 0.08192;
+    else if (h > 0) x = 1 - (1 - x) * (1 - h * 0.6 * x * x * x);
+    x = clamp(x, 0, 1);
+    if (c > 0) { const sc = x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x); x += c * (sc - x); }
+    else if (c < 0) x += c * 0.6 * (x - 0.5);
+    lut[i] = clamp(x, 0, 1) * 255;
+  }
+  return lut;
+}
+
+function boxH(s, o, w, h, r) {
+  const div = 2 * r + 1, wm = w - 1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w; let acc = 0;
+    for (let k = -r; k <= r; k++) acc += s[row + (k < 0 ? 0 : k > wm ? wm : k)];
+    for (let x = 0; x < w; x++) {
+      o[row + x] = (acc / div + 0.5) | 0;
+      const xi = x + r + 1 > wm ? wm : x + r + 1, xo = x - r < 0 ? 0 : x - r;
+      acc += s[row + xi] - s[row + xo];
+    }
+  }
+}
+function boxV(s, o, w, h, r) {
+  const div = 2 * r + 1, hm = h - 1;
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let k = -r; k <= r; k++) acc += s[(k < 0 ? 0 : k > hm ? hm : k) * w + x];
+    for (let y = 0; y < h; y++) {
+      o[y * w + x] = (acc / div + 0.5) | 0;
+      const yi = y + r + 1 > hm ? hm : y + r + 1, yo = y - r < 0 ? 0 : y - r;
+      acc += s[yi * w + x] - s[yo * w + x];
+    }
+  }
+}
+function sharpen(d, w, h, amt, rad) {
+  const N = w * h, Y = new Uint8Array(N), B = new Uint8Array(N), T = new Uint8Array(N);
+  for (let j = 0, i = 0; j < N; j++, i += 4) Y[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+  B.set(Y);
+  boxH(B, T, w, h, rad); boxV(T, B, w, h, rad); boxH(B, T, w, h, rad); boxV(T, B, w, h, rad);
+  const k = amt * 1.6;
+  for (let j = 0, i = 0; j < N; j++, i += 4) {
+    const diff = Y[j] - B[j];
+    if (diff > -2 && diff < 2) continue;
+    const a = diff * k;
+    d[i] += a; d[i + 1] += a; d[i + 2] += a;
+  }
+}
+const isIdentity = P => !P.exposure && !P.highlights && !P.shadows && !P.contrast && !P.saturation && !P.sharpness;
+// d: Uint8ClampedArray RGBA, edited in place. P: normalised params.
+function processData(d, w, h, P, rad) {
+  if (isIdentity(P)) return;
+  const lut = buildLUT(P), s = P.saturation, sat = 1 + (s > 0 ? s * 0.8 : s), doSat = Math.abs(s) > 1e-4, n = d.length;
+  for (let i = 0; i < n; i += 4) {
+    let r = lut[d[i]], g = lut[d[i + 1]], b = lut[d[i + 2]];
+    if (doSat) { const y = 0.2126 * r + 0.7152 * g + 0.0722 * b; r = y + (r - y) * sat; g = y + (g - y) * sat; b = y + (b - y) * sat; }
+    d[i] = r; d[i + 1] = g; d[i + 2] = b;
+  }
+  if (P.sharpness > 0.001 && rad > 0) sharpen(d, w, h, P.sharpness, rad);
+}
+// Auto enhance: returns slider (UI-unit) values from a preview's pixels.
+function autoParams(d) {
+  const hist = new Uint32Array(256), px = d.length / 4, step = Math.max(1, Math.floor(px / 250000)) * 4;
+  let satSum = 0, cnt = 0;
+  for (let i = 0; i < d.length; i += step) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    hist[(r * 77 + g * 150 + b * 29) >> 8]++;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    satSum += mx ? (mx - mn) / mx : 0; cnt++;
+  }
+  const pct = p => { const tgt = p * cnt; let a = 0; for (let i = 0; i < 256; i++) { a += hist[i]; if (a >= tgt) return i / 255; } return 1; };
+  const p02 = pct(.02), p05 = pct(.05), p50 = pct(.5), p95 = pct(.95), p98 = pct(.98);
+  let ev = Math.log2(toLin(0.46) / Math.max(toLin(p50), 1e-4)) * 0.75;
+  if (ev > 0) ev = Math.min(ev, Math.log2(1 / Math.max(toLin(p98), 1e-4)) + 0.35);
+  ev = Math.round(clamp(ev, -1.5, 1.5) * 20) / 20;
+  const f = v => toSrgb(Math.min(1, toLin(v) * Math.pow(2, ev)));
+  const hi = f(p98), lo = f(p02);
+  const highlights = hi > 0.9 ? -Math.min(60, (hi - 0.85) * 400) : 0;
+  const shadows = lo < 0.1 ? Math.min(50, (0.12 - lo) * 350) : 0;
+  const contrast = clamp((0.72 - (f(p95) - f(p05))) * 80, -10, 30);
+  const ms = satSum / Math.max(cnt, 1);
+  const saturation = ms < 0.15 ? 25 : ms < 0.3 ? 15 : ms < 0.45 ? 8 : 0;
+  return { exposure: ev, highlights: Math.round(highlights), shadows: Math.round(shadows), contrast: Math.round(contrast), saturation, sharpness: 25 };
+}
+
+// ---- bytes helpers
+const enc = s => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255; return a; };
+const concat = (...parts) => { let n = 0; for (const p of parts) n += p.length; const o = new Uint8Array(n); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; };
+const at = (b, off, s) => { if (off + s.length > b.length) return false; for (let i = 0; i < s.length; i++) if (b[off + i] !== s.charCodeAt(i)) return false; return true; };
+const u32be = (b, p) => ((b[p] << 24) >>> 0) + (b[p + 1] << 16) + (b[p + 2] << 8) + b[p + 3];
+const u32le = (b, p) => b[p] + (b[p + 1] << 8) + (b[p + 2] << 16) + ((b[p + 3] << 24) >>> 0);
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+async function zlib(data, inflate) {
+  try {
+    const cs = inflate ? new DecompressionStream('deflate') : new CompressionStream('deflate');
+    return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(cs)).arrayBuffer());
+  } catch (e) { return null; }
+}
+const XMP_NS = 'http://ns.adobe.com/xap/1.0/\0';
+
+// Pixels are exported already rotated upright, so the Orientation tag must say 1.
+function fixTiffOrientation(t) {
+  if (t.length < 8) return;
+  const le = t[0] === 0x49, dv = new DataView(t.buffer, t.byteOffset, t.byteLength);
+  const ifd = dv.getUint32(4, le);
+  if (ifd + 2 > t.length) return;
+  const n = dv.getUint16(ifd, le);
+  for (let i = 0; i < n; i++) {
+    const e = ifd + 2 + i * 12;
+    if (e + 12 > t.length) return;
+    if (dv.getUint16(e, le) === 0x0112) dv.setUint16(e + 8, 1, le);
+  }
+}
+function fixXmpOrientation(b) {
+  let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  const re = /tiff:Orientation\s*(=\s*["']|>)\s*([1-8])/g; let m;
+  while ((m = re.exec(s))) b[m.index + m[0].length - 1] = 0x31;
+}
+function parseJpegSegs(b) {
+  const segs = []; let p = 2;
+  while (p + 4 <= b.length) {
+    if (b[p] !== 0xFF) break;
+    const m = b[p + 1];
+    if (m === 0xFF) { p++; continue; }
+    if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { p += 2; continue; }
+    if (m === 0xDA || m === 0xD9) break;
+    const len = (b[p + 2] << 8) | b[p + 3];
+    if ((m >= 0xE0 && m <= 0xEF) || m === 0xFE) segs.push({ marker: m, data: b.subarray(p, p + 2 + len) });
+    p += 2 + len;
+  }
+  return segs;
+}
+// Normalised metadata of the original file.
+async function extractMeta(b) {
+  const m = { jpegSegs: null, exif: null, xmp: null, icc: null };
+  try {
+    if (b[0] === 0xFF && b[1] === 0xD8) {
+      const icc = [];
+      m.jpegSegs = parseJpegSegs(b).map(s => {
+        const d = s.data.slice();
+        if (s.marker === 0xE1 && at(d, 4, 'Exif\0\0')) { fixTiffOrientation(d.subarray(10)); m.exif = d.subarray(10); }
+        else if (s.marker === 0xE1 && at(d, 4, XMP_NS)) { fixXmpOrientation(d); m.xmp = d.subarray(4 + XMP_NS.length); }
+        else if (s.marker === 0xE2 && at(d, 4, 'ICC_PROFILE\0')) icc.push({ seq: d[16], data: d.subarray(18) });
+        return { marker: s.marker, data: d };
+      });
+      if (icc.length) { icc.sort((x, y) => x.seq - y.seq); m.icc = concat(...icc.map(c => c.data)); }
+    } else if (at(b, 0, '\x89PNG\r\n\x1a\n')) {
+      let p = 8;
+      while (p + 12 <= b.length) {
+        const len = u32be(b, p), type = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]), d = b.subarray(p + 8, p + 8 + len);
+        if (type === 'eXIf') m.exif = d.slice();
+        else if (type === 'iCCP') { const z = d.indexOf(0); m.icc = await zlib(d.subarray(z + 2), true); }
+        else if (type === 'iTXt' && at(d, 0, 'XML:com.adobe.xmp\0')) {
+          const flag = d[18]; let q = d.indexOf(0, 20) + 1; q = d.indexOf(0, q) + 1;
+          let x = d.subarray(q); if (flag) x = await zlib(x, true);
+          m.xmp = x ? x.slice() : null;
+        } else if (type === 'IEND') break;
+        p += 12 + len;
+      }
+    } else if (at(b, 0, 'RIFF') && at(b, 8, 'WEBP')) {
+      let p = 12;
+      while (p + 8 <= b.length) {
+        const t = String.fromCharCode(b[p], b[p + 1], b[p + 2], b[p + 3]), sz = u32le(b, p + 4), d = b.subarray(p + 8, p + 8 + sz);
+        if (t === 'EXIF') m.exif = (at(d, 0, 'Exif\0\0') ? d.subarray(6) : d).slice();
+        else if (t === 'XMP ') m.xmp = d.slice();
+        else if (t === 'ICCP') m.icc = d.slice();
+        p += 8 + sz + (sz & 1);
+      }
+    }
+    if (m.exif && !m.jpegSegs) fixTiffOrientation(m.exif);
+    if (m.xmp && !m.jpegSegs) fixXmpOrientation(m.xmp);
+  } catch (e) { console.warn('metadata read failed', e); }
+  return m;
+}
+const jseg = (marker, body) => { const len = body.length + 2; return concat([0xFF, marker, len >> 8, len & 255], body); };
+function metaJpegSegments(m) {
+  if (m.jpegSegs) return m.jpegSegs.map(s => s.data);
+  const out = [];
+  if (m.exif) { const body = concat(enc('Exif\0\0'), m.exif); if (body.length + 2 <= 65535) out.push(jseg(0xE1, body)); }
+  if (m.xmp) { const body = concat(enc(XMP_NS), m.xmp); if (body.length + 2 <= 65535) out.push(jseg(0xE1, body)); }
+  if (m.icc) { const max = 65519, n = Math.ceil(m.icc.length / max); for (let i = 0; i < n; i++) out.push(jseg(0xE2, concat(enc('ICC_PROFILE\0'), [i + 1, n], m.icc.subarray(i * max, (i + 1) * max)))); }
+  return out;
+}
+// Put the original's metadata segments into a freshly encoded JPEG.
+function jpegWithMeta(nb, m) {
+  const meta = metaJpegSegments(m);
+  if (!meta.length) return nb;
+  let p = 2; const newApps = [];
+  while (p + 4 <= nb.length && nb[p] === 0xFF && nb[p + 1] >= 0xE0 && nb[p + 1] <= 0xEF) {
+    const len = (nb[p + 2] << 8) | nb[p + 3]; newApps.push({ marker: nb[p + 1], data: nb.subarray(p, p + 2 + len) }); p += 2 + len;
+  }
+  const hasOwnHead = meta.some(s => s[1] === 0xE0 || (s[1] === 0xE1 && at(s, 4, 'Exif\0\0')));
+  const keep = hasOwnHead ? [] : newApps.filter(s => s.marker === 0xE0).map(s => s.data);
+  return concat([0xFF, 0xD8], ...keep, ...meta, nb.subarray(p));
+}
+function pngChunk(type, data) {
+  const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length); out.set(enc(type), 4); out.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+async function pngWithMeta(png, m) {
+  const add = [];
+  if (m.icc) { const z = await zlib(m.icc, false); if (z) add.push(pngChunk('iCCP', concat(enc('ICC Profile\0\0'), z))); }
+  if (m.exif) add.push(pngChunk('eXIf', m.exif));
+  if (m.xmp) add.push(pngChunk('iTXt', concat(enc('XML:com.adobe.xmp\0\0\0\0\0'), m.xmp)));
+  if (!add.length) return png;
+  const drop = new Set(['eXIf']); if (m.icc) ['iCCP', 'sRGB', 'gAMA', 'cHRM'].forEach(t => drop.add(t));
+  const parts = [png.subarray(0, 8)]; let p = 8, first = true;
+  while (p + 12 <= png.length) {
+    const len = u32be(png, p), type = String.fromCharCode(png[p + 4], png[p + 5], png[p + 6], png[p + 7]), whole = png.subarray(p, p + 12 + len);
+    if (!drop.has(type)) parts.push(whole);
+    if (first) { parts.push(...add); first = false; }
+    p += 12 + len;
+  }
+  return concat(...parts);
+}
+// Minimal store-only ZIP.
+function makeZip(files) {
+  const parts = [], central = []; let off = 0;
+  const d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const h = new Uint8Array(30), v = new DataView(h.buffer);
+    v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true);
+    v.setUint16(10, time, true); v.setUint16(12, date, true); v.setUint32(14, crc, true); v.setUint32(18, sz, true); v.setUint32(22, sz, true);
+    v.setUint16(26, name.length, true); v.setUint16(28, 0, true);
+    parts.push(h, name, f.data);
+    const c = new Uint8Array(46), cv = new DataView(c.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true); cv.setUint16(10, 0, true);
+    cv.setUint16(12, time, true); cv.setUint16(14, date, true); cv.setUint32(16, crc, true); cv.setUint32(20, sz, true); cv.setUint32(24, sz, true);
+    cv.setUint16(28, name.length, true); cv.setUint32(42, off, true);
+    central.push(c, name);
+    off += 30 + name.length + sz;
+  }
+  let cdSize = 0; for (const c of central) cdSize += c.length;
+  const e = new Uint8Array(22), ev = new DataView(e.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true); ev.setUint32(12, cdSize, true); ev.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e], { type: 'application/zip' });
+}
+// #core-end ====================================================================
+
+const $ = id => document.getElementById(id);
+const PREV = 1800, THUMB = 240;
+const DEFAULTS = { exposure: 0, highlights: 0, shadows: 0, contrast: 0, saturation: 0, sharpness: 0 };
+const CONTROLS = [
+  { key: 'exposure', label: 'Exposure', min: -3, max: 3, step: 0.05, fmt: v => (v > 0 ? '+' : '') + v.toFixed(2) + ' EV' },
+  { key: 'highlights', label: 'Highlights', min: -100, max: 100, step: 1 },
+  { key: 'shadows', label: 'Shadows', min: -100, max: 100, step: 1 },
+  { key: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1 },
+  { key: 'saturation', label: 'Saturation', min: -100, max: 100, step: 1 },
+  { key: 'sharpness', label: 'Sharpness', min: 0, max: 100, step: 1 },
+];
+const norm = p => ({ exposure: p.exposure, highlights: p.highlights / 100, shadows: p.shadows / 100, contrast: p.contrast / 100, saturation: p.saturation / 100, sharpness: p.sharpness / 100 });
+const edited = p => CONTROLS.some(c => p[c.key] !== 0);
+
+const state = { photos: [], active: null, sel: new Set(), anchor: null, format: 'jpeg', quality: 92, comparing: false, dir: null, pickerBlocked: false };
+let idSeq = 0, desk = null, dl = null, deskFs = false;
+const hasPicker = 'showDirectoryPicker' in window;
+const byId = id => state.photos.find(p => p.id === id);
+
+// ---------- theme
+const sun = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>';
+const moon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+function setTheme(t) {
+  document.body.className = t;
+  $('themeBtn').innerHTML = t === 'dark' ? sun : moon;
+  $('themeBtn').title = t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  try { localStorage.setItem('bpe-theme', t); } catch (e) {}
+  drawHist();
+}
+let savedTheme = 'dark'; try { savedTheme = localStorage.getItem('bpe-theme') || 'dark'; } catch (e) {}
+$('themeBtn').onclick = () => setTheme(document.body.className === 'dark' ? 'light' : 'dark');
+
+// ---------- toast
+let toastT;
+function toast(msg, ms = 4200) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+
+// ---------- sliders
+$('sliders').innerHTML = CONTROLS.map(c => `<div class="row"><label for="s-${c.key}">${c.label}<output id="o-${c.key}"></output></label><input type="range" id="s-${c.key}" min="${c.min}" max="${c.max}" step="${c.step}" value="0" disabled title="Double-click to reset"></div>`).join('');
+function paintSlider(c, v) {
+  const el = $('s-' + c.key), pct = (v - c.min) / (c.max - c.min) * 100;
+  const zero = c.min < 0 ? 50 : 0, a = Math.min(zero, pct), b = Math.max(zero, pct);
+  el.style.background = `linear-gradient(to right,var(--track) ${a}%,var(--blue) ${a}%,var(--green) ${b}%,var(--track) ${b}%)`;
+  $('o-' + c.key).textContent = c.fmt ? c.fmt(v) : (v > 0 && c.min < 0 ? '+' : '') + v;
+}
+function syncSliders() {
+  const ph = byId(state.active), ok = !!(ph && ph.ready);
+  for (const c of CONTROLS) { const v = ph ? ph.params[c.key] : 0, el = $('s-' + c.key); el.value = v; el.disabled = !ok; paintSlider(c, v); }
+  const n = state.sel.size;
+  $('applyNote').textContent = !state.photos.length ? 'Upload photos to start editing' : n > 1 ? `Changes apply to ${n} selected photos` : 'Changes apply to the selected photo';
+  $('autoLabel').textContent = n > 1 ? `Auto enhance ${n} photos` : 'Auto enhance';
+  for (const id of ['autoBtn', 'resetBtn']) $(id).disabled = !ok;
+  $('syncBtn').disabled = !ok || n < 2;
+}
+for (const c of CONTROLS) {
+  const el = $('s-' + c.key);
+  el.addEventListener('input', () => {
+    const v = parseFloat(el.value);
+    for (const id of state.sel) { const p = byId(id); if (p) p.params[c.key] = v; }
+    paintSlider(c, v); schedulePreview(); scheduleThumbs();
+  });
+  el.addEventListener('dblclick', () => { el.value = 0; el.dispatchEvent(new Event('input')); });
+}
+
+// ---------- decoding
+async function decode(file, opts = {}) {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image', ...opts }); } catch (e) {}
+  try { return await createImageBitmap(file); } catch (e) {}
+  const url = URL.createObjectURL(file);
+  try { const img = new Image(); img.src = url; await img.decode(); return img; }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+const dims = s => [s.naturalWidth || s.width, s.naturalHeight || s.height];
+function scaled(src, W, H, max) {
+  const k = Math.min(1, max / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h);
+  return c;
+}
+async function loadPhoto(ph) {
+  try {
+    const bmp = await decode(ph.file);
+    const [W, H] = dims(bmp);
+    if (!W || !H) throw new Error('empty');
+    ph.w = W; ph.h = H;
+    const pc = scaled(bmp, W, H, PREV);
+    bmp.close && bmp.close();
+    ph.prev = pc.getContext('2d').getImageData(0, 0, pc.width, pc.height);
+    const tc = scaled(pc, pc.width, pc.height, THUMB);
+    ph.thumbOrig = tc.getContext('2d').getImageData(0, 0, tc.width, tc.height);
+    ph.ready = true;
+  } catch (e) { ph.error = true; }
+  renderThumb(ph);
+  if (state.active === ph.id) { showActive(); }
+  updateCounts();
+}
+
+// ---------- adding photos
+const IMG_RE = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif|tiff?)$/i;
+function addFiles(files) {
+  const list = [...files].filter(f => (f.type && f.type.startsWith('image/')) || IMG_RE.test(f.name));
+  if (!list.length) { toast('No photos found in what you added.'); return; }
+  const added = list.map(f => ({ id: ++idSeq, file: f, name: f.name, params: { ...DEFAULTS }, ready: false }));
+  state.photos.push(...added);
+  if (!state.active) { state.active = added[0].id; state.sel = new Set([added[0].id]); state.anchor = added[0].id; }
+  renderStrip(); updateCounts(); syncSliders(); showActive();
+  let i = 0;
+  const worker = async () => { while (i < added.length) await loadPhoto(added[i++]); };
+  worker(); worker();
+}
+$('uploadBtn').onclick = $('uploadBtn2').onclick = () => $('fileInput').click();
+$('fileInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+
+async function walkEntry(entry, out) {
+  if (entry.isFile) { await new Promise(r => entry.file(f => { out.push(f); r(); }, r)); }
+  else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    let batch;
+    do { batch = await new Promise(r => reader.readEntries(r, () => r([]))); for (const e of batch) await walkEntry(e, out); } while (batch.length);
+  }
+}
+let dragDepth = 0;
+addEventListener('dragenter', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); dragDepth++; $('drop').classList.add('on'); } });
+addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop').classList.remove('on'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+  e.preventDefault(); dragDepth = 0; $('drop').classList.remove('on');
+  const items = [...(e.dataTransfer.items || [])], out = [];
+  const entries = items.map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) { for (const en of entries) await walkEntry(en, out); }
+  else out.push(...e.dataTransfer.files);
+  addFiles(out);
+});
+
+// ---------- filmstrip
+const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+function renderStrip() {
+  const box = $('thumbs'), have = new Map([...box.children].map(el => [+el.dataset.id, el]));
+  for (const [id, el] of have) if (!byId(id)) el.remove();
+  for (const ph of state.photos) {
+    if (have.has(ph.id)) continue;
+    const el = document.createElement('div');
+    el.className = 'thumb loading'; el.dataset.id = ph.id; el.title = ph.name;
+    el.innerHTML = `<canvas></canvas><button class="chk" aria-label="Select">${tick}</button><button class="rm" aria-label="Remove">×</button><span class="ed"></span>`;
+    el.addEventListener('click', e => onThumb(e, ph.id));
+    el.querySelector('.chk').addEventListener('click', e => { e.stopPropagation(); onThumb({ ctrlKey: true }, ph.id); });
+    el.querySelector('.rm').addEventListener('click', e => { e.stopPropagation(); removePhoto(ph.id); });
+    box.appendChild(el);
+    if (ph.ready || ph.error) renderThumb(ph);
+  }
+  paintStripState();
+}
+function paintStripState() {
+  for (const el of $('thumbs').children) {
+    const id = +el.dataset.id, ph = byId(id);
+    el.classList.toggle('sel', state.sel.has(id));
+    el.classList.toggle('active', state.active === id);
+    el.classList.toggle('edited', !!ph && edited(ph.params));
+  }
+  updateCounts();
+}
+function renderThumb(ph) {
+  const el = $('thumbs').querySelector(`[data-id="${ph.id}"]`);
+  if (!el) return;
+  el.classList.remove('loading');
+  if (ph.error) { el.classList.add('error'); el.querySelector('canvas').remove?.(); if (!el.querySelector('.msg')) { const m = document.createElement('span'); m.className = 'msg'; m.textContent = 'Can’t open ' + ph.name; el.appendChild(m); } return; }
+  const c = el.querySelector('canvas'), t = ph.thumbOrig;
+  if (c.width !== t.width) { c.width = t.width; c.height = t.height; }
+  const img = new ImageData(new Uint8ClampedArray(t.data), t.width, t.height);
+  processData(img.data, t.width, t.height, { ...norm(ph.params), sharpness: 0 }, 0);
+  c.getContext('2d').putImageData(img, 0, 0);
+  el.classList.toggle('edited', edited(ph.params));
+}
+function onThumb(e, id) {
+  const ids = state.photos.map(p => p.id);
+  if (e.shiftKey && state.anchor) {
+    const a = ids.indexOf(state.anchor), b = ids.indexOf(id);
+    state.sel = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
+    state.active = id;
+  } else if (e.ctrlKey || e.metaKey) {
+    if (state.sel.has(id) && state.sel.size > 1) {
+      state.sel.delete(id);
+      if (state.active === id) state.active = [...state.sel][state.sel.size - 1];
+    } else { state.sel.add(id); state.active = id; }
+    state.anchor = id;
+  } else { state.sel = new Set([id]); state.active = id; state.anchor = id; }
+  paintStripState(); syncSliders(); showActive();
+}
+function removePhoto(id) {
+  state.photos = state.photos.filter(p => p.id !== id);
+  state.sel.delete(id);
+  if (state.active === id) state.active = state.photos[0]?.id ?? null;
+  if (!state.sel.size && state.active) state.sel.add(state.active);
+  renderStrip(); updateCounts(); syncSliders(); showActive();
+}
+$('selAll').onclick = selectAll;
+function selectAll() { if (!state.photos.length) return; state.sel = new Set(state.photos.map(p => p.id)); paintStripState(); syncSliders(); }
+$('clearAll').onclick = () => { state.photos = []; state.sel.clear(); state.active = null; renderStrip(); updateCounts(); syncSliders(); showActive(); };
+function updateCounts() {
+  const n = state.photos.length, loading = state.photos.filter(p => !p.ready && !p.error).length;
+  $('count').textContent = !n ? 'No photos' : `${n} photo${n > 1 ? 's' : ''} · ${state.sel.size} selected${loading ? ` · loading ${loading}` : ''}`;
+  $('exportBtn').disabled = !state.photos.some(p => p.ready);
+  $('selAll').disabled = $('clearAll').disabled = !n;
+}
+
+// ---------- preview
+const view = $('view'), vctx = view.getContext('2d');
+let work = null, rafP = 0, thumbT = 0, histData = null;
+function showActive() {
+  const ph = byId(state.active);
+  $('stage').classList.toggle('has', !!ph);
+  if (!ph) { histData = null; drawHist(); return; }
+  $('photoName').textContent = ph.ready ? `${ph.name} · ${ph.w} × ${ph.h}` : ph.error ? `${ph.name} · can’t be opened in this browser` : `${ph.name} · loading…`;
+  if (!ph.ready) { view.width = 1; view.height = 1; return; }
+  view.width = ph.prev.width; view.height = ph.prev.height;
+  work = new ImageData(ph.prev.width, ph.prev.height);
+  syncSliders(); renderPreview();
+}
+function schedulePreview() { if (!rafP) rafP = requestAnimationFrame(() => { rafP = 0; renderPreview(); }); }
+function renderPreview() {
+  const ph = byId(state.active);
+  if (!ph || !ph.ready || !work) return;
+  if (state.comparing) { vctx.putImageData(ph.prev, 0, 0); return; }
+  work.data.set(ph.prev.data);
+  processData(work.data, work.width, work.height, norm(ph.params), 1);
+  vctx.putImageData(work, 0, 0);
+  histData = work.data; drawHist();
+  paintStripState();
+}
+function scheduleThumbs() {
+  clearTimeout(thumbT);
+  thumbT = setTimeout(() => { for (const id of state.sel) { const p = byId(id); if (p && p.ready) renderThumb(p); } }, 120);
+}
+function drawHist() {
+  const c = $('hist'), x = c.getContext('2d'), W = c.width, H = c.height;
+  x.clearRect(0, 0, W, H);
+  if (!histData) return;
+  const bins = new Float32Array(128), d = histData, step = Math.max(4, Math.floor(d.length / 4 / 120000) * 4);
+  for (let i = 0; i < d.length; i += step) bins[((d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8) >> 1]++;
+  let mx = 0; for (let i = 1; i < 127; i++) mx = Math.max(mx, bins[i]);
+  const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, '#3b82f6'); g.addColorStop(1, '#22c55e');
+  x.beginPath(); x.moveTo(0, H);
+  for (let i = 0; i < 128; i++) x.lineTo(i / 127 * W, H - Math.min(1, Math.sqrt(bins[i] / (mx || 1))) * (H - 6));
+  x.lineTo(W, H); x.closePath();
+  x.globalAlpha = .55; x.fillStyle = g; x.fill(); x.globalAlpha = 1; x.strokeStyle = g; x.lineWidth = 2; x.stroke();
+}
+const setCompare = on => { state.comparing = on; $('stage').classList.toggle('comparing', on); renderPreview(); };
+const cb = $('compareBtn');
+cb.addEventListener('pointerdown', () => setCompare(true));
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => cb.addEventListener(ev, () => state.comparing && setCompare(false)));
+addEventListener('keydown', e => {
+  if (e.target.matches('input[type=text]')) return;
+  if (e.key === '\\' && !e.repeat) setCompare(true);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.target.matches('input')) {
+    const ids = state.photos.map(p => p.id), i = ids.indexOf(state.active), j = i + (e.key === 'ArrowRight' ? 1 : -1);
+    if (j >= 0 && j < ids.length) { onThumb({}, ids[j]); $('thumbs').querySelector(`[data-id="${ids[j]}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
+});
+addEventListener('keyup', e => { if (e.key === '\\') setCompare(false); });
+
+// ---------- bulk actions
+$('autoBtn').onclick = () => {
+  let n = 0;
+  for (const id of state.sel) { const p = byId(id); if (p && p.ready) { p.params = autoParams(p.prev.data); renderThumb(p); n++; } }
+  syncSliders(); renderPreview(); toast(`Auto enhanced ${n} photo${n === 1 ? '' : 's'}. Fine-tune with the sliders.`, 2600);
+};
+$('resetBtn').onclick = () => { for (const id of state.sel) { const p = byId(id); if (p) { p.params = { ...DEFAULTS }; if (p.ready) renderThumb(p); } } syncSliders(); renderPreview(); };
+$('syncBtn').onclick = () => {
+  const src = byId(state.active); if (!src) return;
+  for (const id of state.sel) { const p = byId(id); if (p && p !== src) { p.params = { ...src.params }; if (p.ready) renderThumb(p); } }
+  paintStripState(); toast(`Copied settings to ${state.sel.size - 1} photo${state.sel.size === 2 ? '' : 's'}.`, 2200);
+};
+
+// ---------- export settings
+$('fmtSeg').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.format = b.dataset.f;
+  for (const x of $('fmtSeg').children) x.classList.toggle('on', x === b);
+  $('qualityRow').classList.toggle('hide', state.format !== 'jpeg');
+};
+const q = $('quality');
+const paintQ = () => { const p = (q.value - 50) / 50 * 100; q.style.background = `linear-gradient(to right,var(--blue),var(--green) ${p}%,var(--track) ${p}%)`; $('qOut').textContent = q.value; };
+q.oninput = () => { state.quality = +q.value; paintQ(); };
+paintQ();
+try { const sp = localStorage.getItem('bpe-path'); if (sp) $('destPath').value = sp; } catch (e) {}
+$('destPath').onchange = () => { try { localStorage.setItem('bpe-path', $('destPath').value); } catch (e) {} };
+
+function updateDest() {
+  const t = $('destText');
+  $('destDesktop').classList.toggle('hide', !deskFs);
+  $('destPicker').classList.toggle('hide', deskFs || !hasPicker || state.pickerBlocked);
+  if (deskFs) t.textContent = 'Files are written straight into this folder. Nothing is overwritten.';
+  else if (state.dir) t.innerHTML = 'Saving to <b></b>', t.querySelector('b').textContent = state.dir.name;
+  else if (hasPicker && !state.pickerBlocked) t.textContent = 'Pick a folder now, or you’ll be asked when you export.';
+  else t.textContent = 'Photos download together as a ZIP. To save straight into a folder, install this as a desktop app or open it in Chrome or Edge.';
+}
+async function pickFolder() {
+  try { state.dir = await window.showDirectoryPicker({ id: 'bulk-photo-export', mode: 'readwrite' }); updateDest(); return 'ok'; }
+  catch (e) {
+    if (e.name === 'AbortError') return 'abort';
+    state.pickerBlocked = true; updateDest();
+    return 'blocked';
+  }
+}
+$('pickBtn').onclick = pickFolder;
+
+// ---------- export
+const outName = (name, used) => {
+  const stem = name.replace(/\.[^.]+$/, '') || 'photo', ext = state.format === 'jpeg' ? '.jpeg' : '.png';
+  let n = stem + ext, i = 1; while (used.has(n.toLowerCase())) n = `${stem}-${i++}${ext}`;
+  used.add(n.toLowerCase()); return n;
+};
+async function renderFull(ph) {
+  const bytes = new Uint8Array(await ph.file.arrayBuffer());
+  const meta = await extractMeta(bytes);
+  const bmp = await decode(ph.file, meta.icc ? { colorSpaceConversion: 'none' } : {});
+  const [W, H] = dims(bmp);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  if (state.format === 'jpeg') { x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); }
+  x.drawImage(bmp, 0, 0); bmp.close && bmp.close();
+  const P = norm(ph.params);
+  if (!isIdentity(P)) {
+    const id = x.getImageData(0, 0, W, H);
+    processData(id.data, W, H, P, Math.max(1, Math.round(Math.max(W, H) / PREV)));
+    x.putImageData(id, 0, 0);
+  }
+  const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('encode failed')), state.format === 'jpeg' ? 'image/jpeg' : 'image/png', state.quality / 100));
+  c.width = c.height = 0;
+  const out = new Uint8Array(await blob.arrayBuffer());
+  return state.format === 'jpeg' ? jpegWithMeta(out, meta) : await pngWithMeta(out, meta);
+}
+let cancel = false, lastFolderFile = null;
+const modal = (title, text, pct) => { $('mTitle').textContent = title; $('mText').textContent = text; $('mBar').style.width = pct + '%'; };
+$('mBtn').onclick = () => { if ($('mBtn').textContent === 'Cancel') cancel = true; else $('modal').classList.remove('on'); };
+$('mShow').onclick = () => { if (desk && lastFolderFile) desk.shell.showItemInFolder(lastFolderFile).catch(() => {}); };
+
+$('exportBtn').onclick = async () => {
+  const list = state.photos.filter(p => p.ready);
+  if (!list.length) return;
+  let mode = 'zip', folder = null;
+  if (deskFs) {
+    mode = 'desktop'; folder = ($('destPath').value.trim() || '~/Pictures/Edited').replace(/[\/\\]+$/, '');
+    try { await desk.fs.mkdir(folder, { recursive: true }); }
+    catch (e) { mode = 'zip'; toast('Couldn’t use that folder (' + (e.message || e) + '). Saving as a ZIP instead.', 6000); }
+  } else if (state.dir) mode = 'dir';
+  else if (hasPicker && !state.pickerBlocked) {
+    const r = await pickFolder();
+    if (r === 'abort') return;
+    if (r === 'ok') mode = 'dir';
+  }
+  if (mode === 'dir') {
+    try { if (state.dir.requestPermission && (await state.dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('denied'); }
+    catch (e) { state.dir = null; state.pickerBlocked = true; updateDest(); mode = 'zip'; }
+  }
+  cancel = false; lastFolderFile = null;
+  $('mErrs').classList.add('hide'); $('mErrs').innerHTML = ''; $('mShow').classList.add('hide'); $('mBtn').textContent = 'Cancel';
+  $('modal').classList.add('on');
+  const used = new Set(), zipFiles = [], errs = [];
+  let done = 0;
+  for (const ph of list) {
+    if (cancel) break;
+    let name = outName(ph.name, used);
+    modal('Exporting photos…', `${done + 1} of ${list.length} · ${name}`, done / list.length * 100);
+    await new Promise(r => setTimeout(r, 20));
+    try {
+      const data = await renderFull(ph);
+      if (mode === 'desktop') {
+        while (await desk.fs.exists(folder + '/' + name)) name = outName(ph.name, used);
+        await desk.fs.writeFile(folder + '/' + name, data);
+        lastFolderFile = folder + '/' + name;
+      } else if (mode === 'dir') {
+        while (await state.dir.getFileHandle(name).then(() => true, () => false)) name = outName(ph.name, used);
+        const fh = await state.dir.getFileHandle(name, { create: true }), ws = await fh.createWritable();
+        await ws.write(data); await ws.close();
+      } else zipFiles.push({ name, data });
+      done++;
+    } catch (e) { errs.push(`${ph.name}: ${e.message || e}`); }
+  }
+  if (mode === 'zip' && zipFiles.length && !cancel) {
+    modal('Preparing download…', 'Packing your photos', 100);
+    const single = zipFiles.length === 1;
+    const fname = single ? zipFiles[0].name : `edited-photos-${new Date().toISOString().slice(0, 10)}.zip`;
+    const blob = single ? new Blob([zipFiles[0].data], { type: state.format === 'jpeg' ? 'image/jpeg' : 'image/png' }) : makeZip(zipFiles);
+    try {
+      if (dl) await dl.save({ filename: fname, data: blob });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    } catch (e) { errs.push(e && e.code === 'declined' ? 'Download was cancelled.' : 'Download failed: ' + (e.message || e.code || e)); done = 0; }
+  }
+  const where = mode === 'desktop' ? ` to ${folder}` : mode === 'dir' ? ` to “${state.dir.name}”` : '';
+  modal(cancel ? 'Export stopped' : errs.length && !done ? 'Export failed' : 'Export complete',
+    cancel ? `${done} of ${list.length} photos were saved${where}.` : `${done} photo${done === 1 ? '' : 's'} saved${where} as ${state.format === 'jpeg' ? 'JPEG' : 'PNG'}, with original metadata.`, 100);
+  if (errs.length) { $('mErrs').classList.remove('hide'); for (const t of errs) { const li = document.createElement('li'); li.textContent = t; $('mErrs').appendChild(li); } }
+  $('mShow').classList.toggle('hide', !(mode === 'desktop' && lastFolderFile));
+  $('mBtn').textContent = 'Done';
+};
+
+// ---------- capabilities (desktop app folder access, downloads)
+function drawIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 256, 256); g.addColorStop(0, '#3b82f6'); g.addColorStop(1, '#22c55e');
+  x.fillStyle = g; x.beginPath(); x.roundRect(16, 16, 224, 224, 52); x.fill();
+  x.strokeStyle = '#fff'; x.lineWidth = 16; x.lineCap = 'round';
+  x.beginPath(); x.arc(128, 128, 40, 0, Math.PI * 2); x.stroke();
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; x.beginPath(); x.moveTo(128 + Math.cos(a) * 66, 128 + Math.sin(a) * 66); x.lineTo(128 + Math.cos(a) * 92, 128 + Math.sin(a) * 92); x.stroke(); }
+  return c.toDataURL('image/png');
+}
+async function initCaps() {
+  const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
+  [desk, dl] = await Promise.all([use('desktop'), use('downloads')]);
+  if (desk && desk.fs) {
+    deskFs = true;
+    desk.app?.dock?.setIcon(drawIcon()).catch(() => {});
+  } else if (desk && desk.install) {
+    try {
+      if ((await desk.install.state()) === 'available') {
+        const b = $('installBtn'); b.classList.remove('hide');
+        b.onclick = () => desk.install.request().catch(() => {});
+      }
+    } catch (e) {}
+  }
+  updateDest();
+}
+
+setTheme(savedTheme);
+syncSliders(); updateDest(); initCaps();
+}
+</script>
+</body>
+</html>
